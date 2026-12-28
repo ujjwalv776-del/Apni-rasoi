@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<title>Apni Rasoi</title>
+<style>
+:root{--green:#176b45;--light:#f3f7f3;--ink:#17231c;--muted:#66736b;--line:#dce6de}
+*{box-sizing:border-box}body{margin:0;background:var(--light);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--green);color:#fff;padding:22px 16px;text-align:center}
+header h1{margin:0;font-size:28px}header p{margin:6px 0 0}
+main{max-width:760px;margin:18px auto;padding:0 12px 40px}
+nav{display:flex;gap:8px;margin-bottom:14px}button,.tab{border:0;border-radius:10px;padding:12px 15px;background:var(--green);color:#fff;font-weight:650;cursor:pointer}
+.tab{background:#e0ebe3;color:var(--green);flex:1}.tab.active{background:var(--green);color:#fff}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px #173b2410}
+h2{font-size:21px;margin:0 0 12px}h3{margin:0 0 5px;font-size:18px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center}
+small,.muted{color:var(--muted)}.price{font-weight:750;color:var(--green)}
+input,textarea,select{width:100%;padding:12px;border:1px solid #cbd8ce;border-radius:9px;font:inherit;margin:5px 0 12px;background:#fff}
+textarea{min-height:75px;resize:vertical}
+label{font-weight:650;font-size:14px}
+.qty{display:flex;align-items:center;gap:10px}.qty button{padding:6px 12px}
+.primary{width:100%;margin-top:8px}.secondary{background:#e8efe9;color:var(--green)}
+.hidden{display:none!important}.notice{padding:12px;border-radius:9px;background:#fff4d9;color:#72510b;margin:10px 0}
+.success{background:#e5f5e9;color:#185b32}.order{border-top:1px solid var(--line);padding:13px 0}
+.pill{display:inline-block;padding:4px 9px;border-radius:99px;background:#e9f1eb;color:var(--green);font-size:12px;font-weight:700}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:20px}
+#liveMap{height:330px;border-radius:12px;border:1px solid var(--line);margin:12px 0}.mapNote{font-size:13px;color:var(--muted)}.trackingCode{font-weight:800;letter-spacing:2px;font-size:18px;color:var(--green);word-break:break-all}.adminActions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.adminActions button{width:100%}
+</style>
+</head>
+<body>
+<header><h1>🍲 Apni Rasoi</h1><p>Ghar jaisa khana • Free delivery within 5 km</p><p>Daily: 11 AM – 10 PM</p></header>
+<main>
+<div class="notice" id="setupNotice">Firebase project config add ho chuka hai. Live use se pehle Firestore security rules publish karein aur app ko Firebase Hosting par deploy karein.</div>
+<nav><button class="tab active" id="shopTab" onclick="showTab('shop')">Order Food</button><button class="tab" id="adminTab" onclick="showTab('admin')">Owner Login</button></nav>
+<section id="shop">
+<div class="card">
+<h2>Our Thalis</h2>
+<div class="row"><div><h3>Regular Thali</h3><small>Dal tadka, seasonal sabzi, salad, achar, 4 roti & rice</small></div><div class="price">₹80</div></div>
+<div class="row" style="margin-top:12px"><div class="qty"><button onclick="changeQty('regular',-1)">−</button><b id="regularQty">0</b><button onclick="changeQty('regular',1)">+</button></div><small>Regular Thali</small></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<div class="row"><div><h3>Special Thali</h3><small>Dal tadka, paneer sabzi, seasonal sabzi, salad, achar, 4 roti & rice</small></div><div class="price">₹100</div></div>
+<div class="row" style="margin-top:12px"><div class="qty"><button onclick="changeQty('special',-1)">−</button><b id="specialQty">0</b><button onclick="changeQty('special',1)">+</button></div><small>Special Thali</small></div>
+</div>
+<div class="card">
+<h2>Your Details</h2>
+<label>Name</label><input id="custName" maxlength="60" placeholder="Aapka naam">
+<label>Mobile number</label><input id="custPhone" inputmode="tel" maxlength="15" placeholder="10-digit mobile number">
+<label>Delivery address</label><textarea id="custAddress" maxlength="400" placeholder="House number, street, area, landmark"></textarea>
+<button type="button" class="secondary" onclick="shareCustomerLocation()">Share delivery map pin</button><p id="customerPinNote" class="mapNote">Map pin optional hai, lekin accurate route/ETA ke liye zaroori hai.</p>
+<label>Payment method</label><select id="payment"><option value="Cash">Cash on delivery</option><option value="UPI">UPI</option></select>
+<div class="row"><b>Total</b><strong class="price" id="total">₹0</strong></div>
+<button class="primary" onclick="placeOrder()">Place Order</button>
+<div id="orderMessage" aria-live="polite"></div>
+</div>
+</section>
+<section class="card" id="trackingCard">
+<h2>Track Your Order</h2><p class="muted">Order place karne ke baad mila tracking code yahan daalein.</p>
+<label>Tracking code</label><input id="trackingCodeInput" placeholder="Apna tracking code daalein" autocomplete="off">
+<button class="primary" onclick="trackOrder()">Track Order</button>
+<div id="trackingInfo" aria-live="polite"></div>
+<div id="liveMap" class="hidden"></div><p id="mapNote" class="mapNote"></p>
+</section>
+<section id="admin" class="hidden">
+<div class="card" id="loginCard">
+<h2>Owner Login</h2>
+<p class="muted">Sirf Apni Rasoi owner ke liye.</p>
+<label>Owner email</label><input id="ownerEmail" type="email" autocomplete="username" placeholder="Owner email">
+<label>Password</label><input id="ownerPassword" type="password" autocomplete="current-password" placeholder="Password">
+<button class="primary" onclick="ownerLogin()">Login</button>
+<div id="loginMessage" aria-live="polite"></div>
+</div>
+<div class="card hidden" id="dashboard">
+<div class="row"><h2>New & Recent Orders</h2><button class="secondary" onclick="loadOrders()">Refresh</button></div>
+<p id="ownerLabel" class="muted"></p><div id="ordersList">Loading orders…</div>
+<button class="secondary" onclick="ownerLogout()">Logout</button>
+</div>
+</section>
+<footer>Apni Rasoi • Fresh home-style meals</footer>
+</main>
+
+<!-- Firebase SDK: compat version keeps this starter easy to configure. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/*
+  SETUP REQUIRED:
+  1) Replace the values in firebaseConfig with the config from Firebase Console > Project settings > Your apps > SDK setup.
+  2) Replace OWNER_UID with the User UID of your owner account.
+  3) Publish the matching Firestore Rules supplied with this file.
+*/
+const firebaseConfig = {
+  apiKey: "AIzaSyC4bfruiAd2vYB6GemAdsJNyGNi1qdWB6M",
+  authDomain: "apni-rasoi-9e025.firebaseapp.com",
+  projectId: "apni-rasoi-9e025",
+  storageBucket: "apni-rasoi-9e025.firebasestorage.app",
+  messagingSenderId: "142548810286",
+  appId: "1:142548810286:web:e79ef34f4c5a535c0b7dbf"
+};
+const OWNER_UID = "Uq9mkaFyt7YQDoo9gx0HPBjfkoH3";
+let firebaseReady = false, auth = null, db = null;
+let customerPin=null, activeWatchId=null, activeDeliveryToken=null, customerTrackingUnsub=null, map=null, driverMarker=null, destinationMarker=null, routeLine=null, lastGPSWrite=0;
+try {
+  if (firebaseConfig.apiKey !== "PASTE_API_KEY" && firebaseConfig.appId !== "PASTE_APP_ID") {
+    firebase.initializeApp(firebaseConfig); auth=firebase.auth(); db=firebase.firestore(); firebaseReady=true;
+  }
+} catch(e) { console.error(e); }
+const qty={regular:0,special:0};
+function changeQty(k,d){qty[k]=Math.max(0,Math.min(20,qty[k]+d));document.getElementById(k+'Qty').textContent=qty[k];updateTotal();}
+function updateTotal(){document.getElementById('total').textContent='₹'+(qty.regular*80+qty.special*100);}
+function showTab(which){
+  document.getElementById('shop').classList.toggle('hidden',which!=='shop');
+  document.getElementById('admin').classList.toggle('hidden',which!=='admin');
+  document.getElementById('shopTab').classList.toggle('active',which==='shop');
+  document.getElementById('adminTab').classList.toggle('active',which==='admin');
+}
+function message(id,text,ok=false){const el=document.getElementById(id);el.className=ok?'notice success':'notice';el.textContent=text;}
+function randomTrackingCode(){
+  const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
+  return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+function shareCustomerLocation(){
+  if(!navigator.geolocation){message('orderMessage','Is browser mein location support nahi hai.');return;}
+  navigator.geolocation.getCurrentPosition(pos=>{
+    customerPin={lat:pos.coords.latitude,lng:pos.coords.longitude};
+    document.getElementById('customerPinNote').textContent='Delivery pin share ho gaya. Aapka location sirf is order ke route ke liye use hoga.';
+  },()=>message('orderMessage','Location nahi mili. Phone settings mein location permission allow karein.'),{enableHighAccuracy:true,timeout:15000});
+}
+async function placeOrder(){
+  if(!firebaseReady){message('orderMessage','Firebase setup available nahi hai.');return;}
+  if(auth.currentUser){message('orderMessage','Customer order ke liye pehle Owner Dashboard se Logout karein.');return;}
+  const name=document.getElementById('custName').value.trim(), phone=document.getElementById('custPhone').value.trim(), address=document.getElementById('custAddress').value.trim(), payment=document.getElementById('payment').value;
+  const total=qty.regular*80+qty.special*100;
+  if(!name||!address||!/^[0-9+() -]{10,15}$/.test(phone)||total<=0){message('orderMessage','Naam, sahi mobile number, address aur kam-se-kam 1 thali bharna zaroori hai.');return;}
+  const items=[];if(qty.regular)items.push({name:'Regular Thali',quantity:qty.regular,price:80});if(qty.special)items.push({name:'Special Thali',quantity:qty.special,price:100});
+  const token=randomTrackingCode(), orderRef=db.collection('orders').doc(), trackRef=db.collection('tracking').doc(token);
+  try{
+    const batch=db.batch();
+    const orderData={name,phone,address,payment,items,total,status:'Pending',etaMinutes:45,trackingToken:token,customerLat:customerPin?customerPin.lat:null,customerLng:customerPin?customerPin.lng:null,createdAt:firebase.firestore.FieldValue.serverTimestamp()};
+    batch.set(orderRef,orderData);
+    batch.set(trackRef,{trackingToken:token,orderId:orderRef.id,status:'Pending',etaMinutes:45,driverLat:null,driverLng:null,deliveryActive:false,customerLat:customerPin?customerPin.lat:null,customerLng:customerPin?customerPin.lng:null,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    await batch.commit();
+    document.getElementById('orderMessage').innerHTML=`<div class="notice success">Order receive ho gaya! Aapka tracking code:<div class="trackingCode">${token}</div><button class="secondary" onclick="copyTrackingCode('${token}')">Copy tracking code</button><p>Is code ko sambhal kar rakhein. Isi se app mein live status dekhein.</p></div>`;
+    document.getElementById('trackingCodeInput').value=token;qty.regular=0;qty.special=0;document.getElementById('regularQty').textContent='0';document.getElementById('specialQty').textContent='0';updateTotal();
+    document.getElementById('custName').value='';document.getElementById('custPhone').value='';document.getElementById('custAddress').value='';customerPin=null;
+    await trackOrder();
+  }catch(e){console.error(e);message('orderMessage','Order save nahi hua. Firestore rules update karne honge.');}
+}
+function copyTrackingCode(code){navigator.clipboard?.writeText(code).then(()=>alert('Tracking code copied')).catch(()=>alert('Tracking code: '+code));}
+function renderTracking(data){
+  const el=document.getElementById('trackingInfo');
+  const steps=['Pending','Accepted','Preparing','Out for delivery','Delivered'];
+  const current=steps.indexOf(data.status);
+  const eta=data.etaMinutes!=null?`${data.etaMinutes} minutes`:'Updating';
+  el.innerHTML=`<div class="card"><h3>Status: ${escapeHtml(data.status||'Pending')}</h3><p>Estimated time: <b>${escapeHtml(eta)}</b></p><p>${data.deliveryActive?'Delivery live hai. Map par scooter ki location update hogi.':'Delivery shuru hote hi live map yahan dikhega.'}</p><ol>${steps.map((s,i)=>`<li>${i<current?'✓ ':''}${s}</li>`).join('')}</ol></div>`;
+  const mapEl=document.getElementById('liveMap');
+  if(data.driverLat!=null&&data.driverLng!=null){mapEl.classList.remove('hidden');document.getElementById('mapNote').textContent='Live GPS location. GPS/network ke hisaab se update mein kuch seconds ka delay ho sakta hai.';ensureMap();const ll=[data.driverLat,data.driverLng];if(!map){map=L.map('liveMap').setView(ll,15);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);}if(!driverMarker)driverMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div style="font-size:28px;line-height:30px">🛵</div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map).bindPopup('Delivery scooter');else driverMarker.setLatLng(ll);if(data.customerLat!=null&&data.customerLng!=null){const dest=[data.customerLat,data.customerLng];if(!destinationMarker)destinationMarker=L.marker(dest,{icon:L.divIcon({className:'',html:'<div style="font-size:26px;line-height:28px">🏠</div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map).bindPopup('Delivery destination');else destinationMarker.setLatLng(dest);if(routeLine)map.removeLayer(routeLine);drawRoadRoute(ll,dest);map.fitBounds(L.latLngBounds([ll,dest]).pad(.18));}else{map.setView(ll,15);}setTimeout(()=>map.invalidateSize(),150);
+  }else{mapEl.classList.add('hidden');document.getElementById('mapNote').textContent='';}
+}
+function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+async function drawRoadRoute(from,to){
+  try{const url=`https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;const response=await fetch(url);const result=await response.json();if(result.code==='Ok'&&result.routes&&result.routes[0]){const coords=result.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(coords,{color:'#176b45',weight:5}).addTo(map);document.getElementById('mapNote').textContent=`Road route • Approx. ${Math.max(1,Math.round(result.routes[0].duration/60))} min by road. Route estimate may change with traffic.`;}else{if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline([from,to],{color:'#176b45',dashArray:'6 8'}).addTo(map);}}catch(e){if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline([from,to],{color:'#176b45',dashArray:'6 8'}).addTo(map);}
+}
+
+function ensureMap(){if(map)setTimeout(()=>map.invalidateSize(),100);}
+async function trackOrder(){
+  const token=document.getElementById('trackingCodeInput').value.trim().toUpperCase();if(!/^[A-F0-9]{32}$/.test(token)){message('trackingInfo','Sahi 32-character tracking code daalein.');return;}
+  if(customerTrackingUnsub)customerTrackingUnsub();
+  try{
+    const ref=db.collection('tracking').doc(token);const first=await ref.get();if(!first.exists){message('trackingInfo','Tracking code nahi mila. Code dobara check karein.');return;}
+    document.getElementById('trackingInfo').textContent='Live status connect ho raha hai…';
+    customerTrackingUnsub=ref.onSnapshot(snap=>{if(snap.exists)renderTracking(snap.data());},err=>message('trackingInfo','Live tracking connect nahi hua. Internet check karein.'));
+  }catch(e){console.error(e);message('trackingInfo','Tracking load nahi hua.');}
+}
+
+async function ownerLogin(){
+  if(!firebaseReady){message('loginMessage','Pehle Firebase web config file mein add karna hoga.');return;}
+  try{
+    const cred=await auth.signInWithEmailAndPassword(document.getElementById('ownerEmail').value.trim(),document.getElementById('ownerPassword').value);
+    if(cred.user.uid!==OWNER_UID){await auth.signOut();message('loginMessage','Is account ko owner access nahi hai.');return;}
+    document.getElementById('loginCard').classList.add('hidden');document.getElementById('dashboard').classList.remove('hidden');
+    document.getElementById('ownerLabel').textContent='Logged in: '+cred.user.email;
+    await loadOrders();
+  }catch(e){message('loginMessage','Login nahi hua. Email/password check karein.');}
+}
+async function loadOrders(){
+  const list=document.getElementById('ordersList');list.textContent='Orders load ho rahe hain…';
+  try{
+    const snap=await db.collection('orders').orderBy('createdAt','desc').limit(50).get();if(snap.empty){list.textContent='Abhi koi order nahi aaya.';return;}list.innerHTML='';
+    snap.forEach(doc=>{const o=doc.data(),div=document.createElement('div');div.className='order';const itemText=(o.items||[]).map(x=>`${x.name} × ${x.quantity}`).join(', ');const safe=escapeHtml;
+      div.innerHTML=`<div class="row"><b>${safe(o.name)}</b><span class="pill">${safe(o.status||'Pending')}</span></div><p>${safe(itemText)} • <b>₹${safe(o.total)}</b></p><p>Phone: ${safe(o.phone)}<br>Address: ${safe(o.address)}<br>Payment: ${safe(o.payment)}</p>
+      <label>Order status</label><select data-status="${doc.id}" class="statusSelect">${['Pending','Accepted','Preparing','Out for delivery','Delivered','Rejected'].map(x=>`<option ${o.status===x?'selected':''}>${x}</option>`).join('')}</select>
+      <label>Estimated delivery time (minutes)</label><select data-eta="${doc.id}">${[15,20,25,30,35,40,45,50,60,75,90].map(x=>`<option value="${x}" ${Number(o.etaMinutes||45)===x?'selected':''}>${x} min</option>`).join('')}</select>
+      <div class="adminActions"><button class="secondary" data-save="${doc.id}">Save updates</button><button data-start="${doc.id}" data-token="${safe(o.trackingToken||'')}">Start GPS delivery</button></div><button class="secondary" data-stop="${doc.id}" data-token="${safe(o.trackingToken||'')}" style="width:100%;margin-top:8px">Stop GPS sharing</button><p class="mapNote">GPS sharing tabhi start karein jab aap delivery ke liye nikal rahe hon.</p>`;
+      list.appendChild(div);
+    });
+    list.querySelectorAll('[data-save]').forEach(btn=>btn.addEventListener('click',async()=>{const id=btn.dataset.save,st=list.querySelector(`[data-status="${id}"]`).value,eta=Number(list.querySelector(`[data-eta="${id}"]`).value);try{const oref=db.collection('orders').doc(id);const os=await oref.get();const token=os.data().trackingToken;const batch=db.batch();batch.update(oref,{status:st,etaMinutes:eta});const trackingUpdate={status:st,etaMinutes:eta,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};if(st==='Delivered'){trackingUpdate.deliveryActive=false;trackingUpdate.driverLat=null;trackingUpdate.driverLng=null;}batch.update(db.collection('tracking').doc(token),trackingUpdate);await batch.commit();if(st==='Delivered'&&activeDeliveryToken===token&&activeWatchId!==null){navigator.geolocation.clearWatch(activeWatchId);activeWatchId=null;activeDeliveryToken=null;}await loadOrders();}catch(e){console.error(e);alert('Update nahi hua. Firestore rules check karein.');}}));
+    list.querySelectorAll('[data-start]').forEach(btn=>btn.addEventListener('click',()=>startLiveDelivery(btn.dataset.start,btn.dataset.token)));
+    list.querySelectorAll('[data-stop]').forEach(btn=>btn.addEventListener('click',()=>stopLiveDelivery(btn.dataset.token)));
+  }catch(e){console.error(e);list.textContent='Orders load nahi hue. Firestore Rules/config check karein.';}
+}
+function startLiveDelivery(orderId,token){
+  if(!navigator.geolocation){alert('Is phone mein GPS location support nahi hai.');return;}if(!token){alert('Tracking code missing hai.');return;}if(activeWatchId!==null)navigator.geolocation.clearWatch(activeWatchId);
+  activeDeliveryToken=token;
+  db.collection('tracking').doc(token).update({deliveryActive:true,status:'Out for delivery',updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).then(()=>db.collection('orders').doc(orderId).update({status:'Out for delivery'})).catch(e=>console.error(e));
+  lastGPSWrite=0;activeWatchId=navigator.geolocation.watchPosition(async pos=>{const now=Date.now();if(now-lastGPSWrite<5000)return;lastGPSWrite=now;const lat=pos.coords.latitude,lng=pos.coords.longitude;try{await db.collection('tracking').doc(token).update({driverLat:lat,driverLng:lng,deliveryActive:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){console.error('GPS update failed',e);}},err=>{alert('GPS nahi mil raha. Location permission allow karein aur GPS ON karein.');console.error(err);},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+  alert('Live delivery tracking start ho gayi. Is page ko khula rakhein aur location permission allow karein.');loadOrders();
+}
+async function stopLiveDelivery(token){if(activeWatchId!==null){navigator.geolocation.clearWatch(activeWatchId);activeWatchId=null;}activeDeliveryToken=null;try{await db.collection('tracking').doc(token).update({deliveryActive:false,driverLat:null,driverLng:null,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});alert('Live GPS sharing band ho gayi.');}catch(e){alert('GPS sharing stop update nahi hua.');}loadOrders();}
+
+async function ownerLogout(){if(auth)await auth.signOut();document.getElementById('dashboard').classList.add('hidden');document.getElementById('loginCard').classList.remove('hidden');}
+</script>
+</body></html>
