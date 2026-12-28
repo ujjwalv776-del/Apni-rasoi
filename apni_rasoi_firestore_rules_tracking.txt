@@ -1,0 +1,71 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.uid == "Uq9mkaFyt7YQDoo9gx0HPBjfkoH3";
+    }
+
+    function validItem(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'quantity', 'price'])
+        && item.keys().hasOnly(['name', 'quantity', 'price'])
+        && ((item.name == 'Regular Thali' && item.price == 80)
+          || (item.name == 'Special Thali' && item.price == 100))
+        && item.quantity is int && item.quantity >= 1 && item.quantity <= 20;
+    }
+
+    function validItems(items) {
+      return items is list && items.size() >= 1 && items.size() <= 2
+        && validItem(items[0])
+        && (items.size() == 1 || validItem(items[1]))
+        && (items.size() == 1 || items[0].name != items[1].name);
+    }
+
+    function validTotal(data) {
+      return data.total is int && data.total > 0 && data.total <= 3600
+        && data.total == (data.items[0].quantity * data.items[0].price)
+          + (data.items.size() == 2 ? data.items[1].quantity * data.items[1].price : 0);
+    }
+
+    match /orders/{orderId} {
+      allow create: if request.auth == null
+        && request.resource.data.keys().hasAll(['name','phone','address','payment','items','total','status','etaMinutes','trackingToken','customerLat','customerLng','createdAt'])
+        && request.resource.data.keys().hasOnly(['name','phone','address','payment','items','total','status','etaMinutes','trackingToken','customerLat','customerLng','createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 15
+        && request.resource.data.address is string && request.resource.data.address.size() >= 1 && request.resource.data.address.size() <= 400
+        && request.resource.data.payment in ['Cash','UPI']
+        && validItems(request.resource.data.items) && validTotal(request.resource.data)
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.etaMinutes == 45
+        && request.resource.data.trackingToken is string && request.resource.data.trackingToken.matches('^[A-F0-9]{32}$')
+        && (request.resource.data.customerLat == null || (request.resource.data.customerLat is number && request.resource.data.customerLat >= -90 && request.resource.data.customerLat <= 90))
+        && (request.resource.data.customerLng == null || (request.resource.data.customerLng is number && request.resource.data.customerLng >= -180 && request.resource.data.customerLng <= 180))
+        && request.resource.data.createdAt == request.time;
+      allow read, update: if isOwner();
+      allow delete: if false;
+    }
+
+    match /tracking/{trackingId} {
+      // A customer can read only the unguessable tracking code they were given; no listing or personal details are exposed.
+      allow get: if isOwner() || (resource.data.trackingToken == trackingId);
+      allow list: if isOwner();
+      // The order and its tracking record are created together in one atomic batch.
+      allow create: if request.auth == null
+        && request.resource.data.keys().hasOnly(['trackingToken','orderId','status','etaMinutes','driverLat','driverLng','deliveryActive','customerLat','customerLng','updatedAt'])
+        && request.resource.data.trackingToken == trackingId
+        && request.resource.data.orderId is string
+        && getAfter(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.trackingToken == trackingId
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.etaMinutes == 45
+        && request.resource.data.driverLat == null && request.resource.data.driverLng == null
+        && request.resource.data.deliveryActive == false
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner()
+        && request.resource.data.trackingToken == resource.data.trackingToken
+        && request.resource.data.orderId == resource.data.orderId;
+      allow delete: if false;
+    }
+  }
+}
